@@ -1,0 +1,53 @@
+# ── Frontend (nginx): Deployment + Service ────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "videonim.fullname" . }}-web
+  labels:
+    {{- include "videonim.labels" . | nindent 4 }}
+    app: {{ include "videonim.fullname" . }}-web
+spec:
+  replicas: {{ .Values.web.replica_count }}
+  selector:
+    matchLabels:
+      app: {{ include "videonim.fullname" . }}-web
+  template:
+    metadata:
+      labels:
+        app: {{ include "videonim.fullname" . }}-web
+    spec:
+      imagePullSecrets:
+        - name: {{ .Values.image.pull_secret }}
+      securityContext:
+        # nginx-unprivileged image runs as uid 101.
+        runAsNonRoot: true
+      containers:
+        - name: web
+          image: "{{ .Values.image.registry }}/{{ .Values.web.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pull_policy }}
+          ports:
+            - containerPort: {{ .Values.web.container_port }}
+          readinessProbe:
+            httpGet: { path: /, port: {{ .Values.web.container_port }} }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /, port: {{ .Values.web.container_port }} }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.web.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.web.service_name }}
+  labels:
+    {{- include "videonim.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app: {{ include "videonim.fullname" . }}-web
+  ports:
+    - port: {{ .Values.web.service_port }}
+      targetPort: {{ .Values.web.container_port }}
