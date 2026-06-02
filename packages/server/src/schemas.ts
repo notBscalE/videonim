@@ -34,7 +34,7 @@ export function normalize_tags(raw_tags: string[]): string[] {
 
 // A reusable tags field: cap the count, then normalize (which also validates).
 const tags_schema = z
-  .array(z.string(), { invalid_type_error: 'tags must be an array of strings' })
+  .array(z.string(), { error: 'tags must be an array of strings' })
   .max(MAX_TAGS, `at most ${MAX_TAGS} tags are allowed`)
   .default([])
   .superRefine((raw_tags, ctx) => {
