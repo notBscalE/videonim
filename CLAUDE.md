@@ -59,7 +59,10 @@ These guidelines are **binding**. Follow them for all new and changed code.
   30 chars each.
 
 ## Process & quality
-- **No Terraform / cloud infra yet** — local-first.
+- **Infrastructure as code** — cloud infra (EKS + RDS) is provisioned with
+  Terraform; the app is deployed via the Helm chart in `charts/videonim`
+  (`helm upgrade --install`). Keep the local `docker compose` stack working for
+  development.
 - **Verify end-to-end after every change**: typecheck, build, run the test suites
   (Vitest: server + web), and a live `docker compose` check.
 - Keep tests green and add coverage for new behavior.
