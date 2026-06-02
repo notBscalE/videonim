@@ -10,6 +10,12 @@ RUN npm run build
 
 # --- runtime stage: serve static files via unprivileged nginx ---
 FROM lucybscale.jfrog.io/docker/nginxinc/nginx-unprivileged:1.27-alpine
+# Pull in the latest Alpine security patches (base image lags behind apk
+# advisories, e.g. libxml2/musl/nghttp2/zlib). Needs root; the base image's
+# unprivileged user (101) is restored afterwards.
+USER root
+RUN apk update && apk upgrade --no-cache
+USER 101
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 8080

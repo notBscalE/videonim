@@ -15,5 +15,10 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "//": "Force a single React 19 across the workspace; @testing-library/react's peer range (^18 || ^19) otherwise pulls in a duplicate React 18.",
+  "overrides": {
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7"
   }
 }
