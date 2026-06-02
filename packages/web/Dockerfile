@@ -1,5 +1,5 @@
 # --- build stage: compile the React app ---
-FROM lucybscale.jfrog.io/docker/node:20-alpine AS build
+FROM lucybscale.jfrog.io/docker/node:24-alpine AS build
 WORKDIR /app
 
 COPY package.json ./

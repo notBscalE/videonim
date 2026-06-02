@@ -1,5 +1,5 @@
 # --- build stage: install all deps and compile TypeScript ---
-FROM lucybscale.jfrog.io/docker/node:20-slim AS build
+FROM lucybscale.jfrog.io/docker/node:24-slim AS build
 WORKDIR /app
 COPY package.json ./
 RUN npm install
@@ -8,7 +8,7 @@ COPY src ./src
 RUN npm run build
 
 # --- runtime stage: production deps only, non-root ---
-FROM lucybscale.jfrog.io/docker/node:20-slim AS runtime
+FROM lucybscale.jfrog.io/docker/node:24-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 
