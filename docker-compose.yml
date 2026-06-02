@@ -1,0 +1,62 @@
+# Local development stack: db + server + web.
+# Secrets are supplied via a .env file (see .env.example) — never hardcoded.
+name: videonim
+
+services:
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-videonim}
+      MYSQL_USER: ${DB_USER:-videonim}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD in .env}
+    ports:
+      # Exposed on localhost for running tests / a MySQL client from the host.
+      - "3306:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${DB_ROOT_PASSWORD}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  server:
+    build: ./packages/server
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-local}
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_NAME: ${DB_NAME:-videonim}
+      DB_USER: ${DB_USER:-videonim}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - "CMD"
+        - "node"
+        - "-e"
+        - "require('http').get('http://localhost:8000/api/healthz',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    # Reached only through the web nginx proxy. Uncomment to expose directly.
+    # ports:
+    #   - "8000:8000"
+
+  web:
+    build: ./packages/web
+    ports:
+      - "8080:8080"
+    depends_on:
+      - server
+    restart: unless-stopped
+
+volumes:
+  db_data:

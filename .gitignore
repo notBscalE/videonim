@@ -1,0 +1,18 @@
+# Secrets / local env
+.env
+*.env.local
+
+# Node
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# JFrog Fly (managed by Fly Desktop; decision records sync here)
+.fly/
+
+# OS / editor
+.DS_Store
+*.swp
+.idea/
+.vscode/

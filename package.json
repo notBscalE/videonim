@@ -1,0 +1,19 @@
+{
+  "name": "videonim",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Videonim — save and tag X (Twitter) videos on a personal board.",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @videonim/server && npm run build -w @videonim/web",
+    "test": "npm run test -w @videonim/server && npm run test -w @videonim/web",
+    "typecheck": "npm run typecheck -w @videonim/server",
+    "dev:server": "npm run dev -w @videonim/server",
+    "dev:web": "npm run dev -w @videonim/web"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
