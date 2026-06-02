@@ -1,0 +1,61 @@
+# ── Backend API: Deployment + Service ─────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "videonim.fullname" . }}-server
+  labels:
+    {{- include "videonim.labels" . | nindent 4 }}
+    app: {{ include "videonim.fullname" . }}-server
+spec:
+  replicas: {{ .Values.server.replica_count }}
+  selector:
+    matchLabels:
+      app: {{ include "videonim.fullname" . }}-server
+  template:
+    metadata:
+      labels:
+        app: {{ include "videonim.fullname" . }}-server
+    spec:
+      # Pull from the Fly registry (secret created during bootstrap).
+      imagePullSecrets:
+        - name: {{ .Values.image.pull_secret }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: server
+          image: "{{ .Values.image.registry }}/{{ .Values.server.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pull_policy }}
+          ports:
+            - containerPort: {{ .Values.server.container_port }}
+          # Non-secret env from the ConfigMap; secrets from the Secret.
+          envFrom:
+            - configMapRef:
+                name: {{ include "videonim.fullname" . }}-config
+            - secretRef:
+                name: {{ .Values.secrets.name }}
+          readinessProbe:
+            httpGet: { path: /api/healthz, port: {{ .Values.server.container_port }} }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /api/healthz, port: {{ .Values.server.container_port }} }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.server.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  # Stable name "server": the web nginx proxies /api to this service in-cluster.
+  name: {{ .Values.server.service_name }}
+  labels:
+    {{- include "videonim.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app: {{ include "videonim.fullname" . }}-server
+  ports:
+    - port: {{ .Values.server.container_port }}
+      targetPort: {{ .Values.server.container_port }}

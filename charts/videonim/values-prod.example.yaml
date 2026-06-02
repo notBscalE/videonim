@@ -1,0 +1,15 @@
+# Example prod overrides. Copy to a private file (e.g. values-prod.yaml, which is
+# gitignored) and fill in real values, or pass these via --set in CI.
+# Secrets are NEVER stored here — keep the Secret out-of-band (secrets.create=false).
+
+config:
+  ENVIRONMENT: "prod"
+  DB_HOST: "videonim.abc123.us-east-1.rds.amazonaws.com"   # terraform output rds_endpoint
+  DB_PORT: "3306"
+  DB_NAME: "videonim"
+  DB_USER: "videonim"
+
+ingress:
+  enabled: true
+  class_name: alb
+  host: "videonim.example.com"

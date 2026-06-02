@@ -1,0 +1,132 @@
+name: CI
+
+# test (always) -> build+scan+push images to the Fly registry (main) ->
+# deploy to prod (main, gated behind a manual approval via the GitHub
+# "production" environment's required reviewers).
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# OIDC token needed by jfrog/fly-action and the AWS deploy role.
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ── Lint types + run both test suites ─────────────────────────────────────────
+  test:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-password
+          MYSQL_DATABASE: videonim_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci-root-password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      ENVIRONMENT: local
+      DB_HOST: 127.0.0.1
+      DB_PORT: "3306"
+      DB_USER: root
+      DB_PASSWORD: ci-root-password
+      DB_NAME: videonim_test
+      JWT_SECRET: ci-test-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      # Configure npm to resolve through the Fly registry (after node is on PATH,
+      # before the first install).
+      - name: Authenticate to JFrog Fly
+        uses: jfrog/fly-action@v1
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  # ── Build, security-scan, and push images to the Fly registry ─────────────────
+  build_scan_push:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Exchanges the GitHub OIDC token for a Fly token, configures Docker to
+      # push to the Fly registry, and exports FLY_REGISTRY_SUBDOMAIN to env.
+      - name: Authenticate to JFrog Fly
+        uses: jfrog/fly-action@v1
+
+      - name: Build images
+        run: |
+          docker build -t videonim-server:${{ github.sha }} packages/server
+          docker build -t videonim-web:${{ github.sha }} packages/web
+
+      # Gate the build on image vulnerabilities (Xray also scans on the
+      # registry side after push).
+      - name: Scan images with Trivy (fail on HIGH/CRITICAL)
+        run: |
+          for app in server web; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              ${FLY_REGISTRY_SUBDOMAIN}/docker/aquasec/trivy:latest image \
+              --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed \
+              videonim-$app:${{ github.sha }}
+          done
+
+      - name: Tag & push to Fly registry
+        run: |
+          registry="${FLY_REGISTRY_SUBDOMAIN}/docker"
+          for app in server web; do
+            docker tag videonim-$app:${{ github.sha }} "$registry/videonim-$app:${{ github.sha }}"
+            docker tag videonim-$app:${{ github.sha }} "$registry/videonim-$app:latest"
+            docker push "$registry/videonim-$app:${{ github.sha }}"
+            docker push "$registry/videonim-$app:latest"
+          done
+
+  # ── Deploy to the EKS prod cluster (manual approval via environment) ──────────
+  deploy_prod:
+    needs: build_scan_push
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # The "production" GitHub Environment must have required reviewers configured;
+    # this job pauses for manual approval before running.
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Update kubeconfig
+        run: aws eks update-kubeconfig --name videonim --region "${{ vars.AWS_REGION }}"
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+
+      # Render the Helm chart with the freshly-pushed image tag and roll it out.
+      # The Secret (JWT_SECRET, DB_PASSWORD) lives out-of-band in the cluster
+      # (secrets.create=false), so nothing sensitive is passed here.
+      - name: Deploy with Helm
+        env:
+          REGISTRY: ${{ vars.FLY_REGISTRY || 'lucybscale.jfrog.io/docker' }}
+        run: |
+          helm upgrade --install videonim charts/videonim \
+            --namespace videonim --create-namespace \
+            --set image.registry="$REGISTRY" \
+            --set image.tag="${{ github.sha }}" \
+            --wait --timeout 180s
