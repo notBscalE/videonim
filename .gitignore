@@ -2,10 +2,6 @@
 .env
 *.env.local
 
-# Private Helm overrides (never commit real prod values / secrets)
-charts/**/values-prod.yaml
-charts/**/values-secret*.yaml
-
 # Node
 node_modules/
 dist/

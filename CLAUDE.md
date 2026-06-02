@@ -59,10 +59,9 @@ These guidelines are **binding**. Follow them for all new and changed code.
   30 chars each.
 
 ## Process & quality
-- **Infrastructure as code** — cloud infra (EKS + RDS) is provisioned with
-  Terraform; the app is deployed via the Helm chart in `charts/videonim`
-  (`helm upgrade --install`). Keep the local `docker compose` stack working for
-  development.
+- **No Terraform / cloud infra yet** — local-first. CI builds and pushes the
+  Docker images and publishes the `@videonim/server` npm package to JFrog Fly;
+  it does **not** deploy to any cluster.
 - **Verify end-to-end after every change**: typecheck, build, run the test suites
   (Vitest: server + web), and a live `docker compose` check.
 - Keep tests green and add coverage for new behavior.
