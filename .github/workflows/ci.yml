@@ -96,7 +96,7 @@ jobs:
             docker push "$registry/videonim-$app:latest"
           done
 
-  # ── Publish the @videonim/server npm package to the Fly registry ──────────────
+  # ── Publish the npm packages to the Fly registry ──────────────────────────────
   publish_package:
     needs: test
     if: github.ref == 'refs/heads/main'
@@ -120,17 +120,24 @@ jobs:
           npm run build -w @videonim/contracts
           npm run build -w @videonim/server
 
-      # Publish each package at its current version; skip versions already in Fly
-      # so re-runs on main don't fail.
+      # Version each package as <major>.<minor>.<run_number> at publish time
+      # (CI-derived patch — no commit back to the repo). Bump major/minor by
+      # editing the package.json version; the patch is always the build number,
+      # so every main build publishes a unique, increasing version. The
+      # already-published guard keeps workflow re-runs (same run number) safe.
       - name: Publish packages to Fly
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
           for dir in packages/x-url packages/contracts packages/server; do
             pkg_name=$(node -p "require('./$dir/package.json').name")
-            pkg_version=$(node -p "require('./$dir/package.json').version")
-            if npm view "${pkg_name}@${pkg_version}" version >/dev/null 2>&1; then
-              echo "${pkg_name}@${pkg_version} already published — skipping."
+            base=$(node -p "require('./$dir/package.json').version.split('.').slice(0,2).join('.')")
+            new_version="${base}.${RUN_NUMBER}"
+            npm version "$new_version" --no-git-tag-version --allow-same-version -w "$pkg_name" >/dev/null
+            if npm view "${pkg_name}@${new_version}" version >/dev/null 2>&1; then
+              echo "${pkg_name}@${new_version} already published — skipping."
             else
-              echo "Publishing ${pkg_name}@${pkg_version}..."
+              echo "Publishing ${pkg_name}@${new_version}..."
               npm publish --access public -w "$pkg_name"
             fi
           done
