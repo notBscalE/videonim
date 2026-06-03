@@ -5,9 +5,9 @@ import type { Pool } from 'mysql2/promise'
 
 import type { Settings } from '../config'
 import { async_handler, require_auth, type AuthUser } from '../security'
-import { format_zod_error, link_create_schema, link_update_schema } from '../schemas'
+import { format_zod_error, link_create_schema, link_update_schema } from '@videonim/contracts'
+import { parse_x_video_url } from '@videonim/x-url'
 import { serialize_link, type LinkRow } from '../serializers'
-import { parse_x_video_url } from '../urlParser'
 
 const SELECT_COLUMNS = 'id, url, author, tweet_id, tags, created_at'
 

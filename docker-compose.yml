@@ -24,7 +24,10 @@ services:
     restart: unless-stopped
 
   server:
-    build: ./packages/server
+    # Root context so the build can see the workspace libs (bundled by tsup).
+    build:
+      context: .
+      dockerfile: packages/server/Dockerfile
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-local}
       DB_HOST: db

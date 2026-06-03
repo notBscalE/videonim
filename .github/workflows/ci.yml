@@ -71,7 +71,8 @@ jobs:
 
       - name: Build images
         run: |
-          docker build -t videonim-server:${{ github.sha }} packages/server
+          # server builds from the repo root (monorepo: bundles the workspace libs).
+          docker build -t videonim-server:${{ github.sha }} -f packages/server/Dockerfile .
           docker build -t videonim-web:${{ github.sha }} packages/web
 
       # Gate the build on image vulnerabilities (Xray also scans on the
@@ -112,18 +113,24 @@ jobs:
         uses: jfrog/fly-action@v1
 
       - run: npm ci
-      - name: Build server package
-        run: npm run build -w @videonim/server
-
-      # Publish the current version; skip if that version is already in Fly so
-      # re-runs on main don't fail.
-      - name: Publish @videonim/server to Fly
-        working-directory: packages/server
+      # Build the libs first (server bundles them), then the server.
+      - name: Build packages
         run: |
-          pkg_name=$(node -p "require('./package.json').name")
-          pkg_version=$(node -p "require('./package.json').version")
-          if npm view "${pkg_name}@${pkg_version}" version >/dev/null 2>&1; then
-            echo "${pkg_name}@${pkg_version} already published — skipping."
-          else
-            npm publish --access public
-          fi
+          npm run build -w @videonim/x-url
+          npm run build -w @videonim/contracts
+          npm run build -w @videonim/server
+
+      # Publish each package at its current version; skip versions already in Fly
+      # so re-runs on main don't fail.
+      - name: Publish packages to Fly
+        run: |
+          for dir in packages/x-url packages/contracts packages/server; do
+            pkg_name=$(node -p "require('./$dir/package.json').name")
+            pkg_version=$(node -p "require('./$dir/package.json').version")
+            if npm view "${pkg_name}@${pkg_version}" version >/dev/null 2>&1; then
+              echo "${pkg_name}@${pkg_version} already published — skipping."
+            else
+              echo "Publishing ${pkg_name}@${pkg_version}..."
+              npm publish --access public -w "$pkg_name"
+            fi
+          done

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { link_create_schema, normalize_tags, user_create_schema } from '../src/schemas'
+import { link_create_schema, normalize_tags, user_create_schema } from '../src/index'
 
 const VALID_URL = 'https://x.com/a/status/1'
 
