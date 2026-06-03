@@ -51,6 +51,14 @@ These guidelines are **binding**. Follow them for all new and changed code.
 - **MySQL** with **exactly 2 tables**: `users` and `links`, joined by a `user_id`
   **foreign key** (`ON DELETE CASCADE`). Tags live as a JSON array on `links` to
   preserve the 2-table rule.
+- **Shared packages are a future-split artifact, not a runtime dependency.**
+  `@videonim/x-url` and `@videonim/contracts` are published to Fly as standalone
+  artifacts so the monorepo *can* later split into separate services. **For now
+  the running code is built from local monorepo source via the Dockerfile** —
+  the server imports them as workspace source and tsup **bundles** them into its
+  image. The server declares **no `@videonim/*` deps**, so the image never pulls
+  the published packages at build or run time. (When a real split happens, flip
+  the server to consume the versioned packages instead of local source.)
 - Keep it **simple** — don't over-engineer.
 
 ## Domain rules
@@ -64,10 +72,16 @@ These guidelines are **binding**. Follow them for all new and changed code.
 
 ## Process & quality
 - **No Terraform / cloud infra yet** — local-first. CI builds and pushes the
-  Docker images and publishes the `@videonim/server` npm package to JFrog Fly;
-  it does **not** deploy to any cluster.
+  Docker images and publishes the npm packages (`@videonim/x-url`,
+  `@videonim/contracts`, `@videonim/server`) to JFrog Fly; it does **not** deploy
+  to any cluster.
+- **Package versions are CI-derived**: published as `<major>.<minor>.<run_number>`
+  at publish time (no commit-back). Bump major/minor by editing `package.json`.
+- **Security gate is Trivy** (fail on HIGH/CRITICAL, `--ignore-unfixed`). Fly has
+  **no** native CVE scanning or CI gate, so Trivy stays — do not remove it in
+  favor of Fly. Fly is for artifact/release/deployment tracking, not scanning.
 - **Verify end-to-end after every change**: typecheck, build, run the test suites
-  (Vitest: server + web), and a live `docker compose` check.
+  (Vitest: x-url + contracts + server + web), and a live `docker compose` check.
 - Keep tests green and add coverage for new behavior.
 
 ## Common commands
