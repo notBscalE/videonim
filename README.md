@@ -1,160 +1,215 @@
 # Videonim
 
-A personal place to save links to **X (Twitter) videos** and tag them. Each
-user has a private board: save a video link, Videonim extracts the **author**
-from the URL, embeds the video, and lets you search your board by **author** or
-**tag**, edit tags, copy the canonical post link, and delete.
+## 1. What the app does
 
-> Runs locally with Docker Compose. The API server is also a publishable **npm
-> package** (`@videonim/server`). No cloud/Terraform yet.
+Videonim is a personal board for saving and tagging **X (Twitter) videos**. Each
+user has a private board and can:
 
-## Monorepo layout
+- **Save** an X/Twitter status/video link — Videonim validates it, parses the
+  **author** and **tweet id** out of the URL, and stores it.
+- **Embed & watch** the video inline, and **copy** the canonical post link.
+- **Tag** links (Unicode incl. Hebrew, spaces, `_`/`-`; up to 20 tags / 30 chars),
+  then **search** the board by **author or tag** (case-insensitive).
+- **Edit tags** and **delete** links.
 
-npm workspaces:
+Boards are private (JWT auth), duplicates are prevented **per user** (keyed on
+`tweet_id`), and only valid X/Twitter links are accepted.
+
+---
+
+## 2. Directory structure & components
+
+npm-workspaces monorepo. Two **apps** (`server`, `web`) and two **shared libraries**
+(`x-url`, `contracts`) that are published to JFrog Fly as standalone artifacts:
 
 ```
 .
-├── package.json                # workspaces: packages/*
-├── docker-compose.yml          # db + server + web
-├── db/init.sql                 # schema bootstrap (+ isolated test DB)
+├── package.json                 # workspaces: packages/*  + build/test/typecheck scripts
+├── docker-compose.yml           # local stack: db + server + web
+├── db/init.sql                  # MySQL schema bootstrap (+ isolated videonim_test DB)
+├── .github/workflows/ci.yml     # CI: test → build/scan/push images → publish npm to Fly
 └── packages/
-    ├── server/                 # @videonim/server — Node + TypeScript API (Express, MySQL)
-    │   ├── src/                 # config, db, schemas (zod), security, routes, app, index(bin)
-    │   ├── config/              # per-env YAML (local/test/preprod/prod)
-    │   └── test/                # Vitest + supertest
-    └── web/                     # @videonim/web — React (Vite) SPA + nginx
-        ├── src/                 # components, auth context, api wrapper
-        └── test/                # Vitest + React Testing Library
+    ├── x-url/                   # @videonim/x-url — pure X-URL parsing → {author, tweet_id}, zero deps
+    ├── contracts/               # @videonim/contracts — zod request schemas + tag rules (zod only)
+    ├── server/                  # @videonim/server — Node + TS API (Express, MySQL); bundles the libs
+    │   ├── src/                 # config, db, security, routes, serializers, app, index (bin)
+    │   ├── config/              # per-env YAML: local | test | preprod | prod
+    │   ├── Dockerfile           # multi-stage; builds from the REPO ROOT (monorepo bundling)
+    │   └── test/                # Vitest + supertest (needs MySQL)
+    └── web/                     # @videonim/web — React (Vite) SPA served by nginx
+        ├── src/                 # components, auth context, api wrapper, twitter widget loader
+        ├── Dockerfile           # node build stage → nginx-unprivileged runtime
+        └── test/                # Vitest + React Testing Library (no services needed)
 ```
 
-## Architecture
+### Components
 
-Three containerized services:
-
-| Service  | Tech                              | Role                                                          |
-|----------|-----------------------------------|--------------------------------------------------------------|
-| `web`    | React (Vite) + nginx              | SPA UI; nginx serves it and reverse-proxies `/api` to server |
-| `server` | Node + TypeScript (Express)       | REST API, JWT auth, parses/validates X links                 |
-| `db`     | MySQL 8                           | Stores users and links                                       |
+| Component | Tech | Role |
+|---|---|---|
+| `web` | React (Vite) + nginx | SPA UI; nginx serves it and reverse-proxies `/api` → `server` |
+| `server` | Node + TypeScript (Express) | REST API, JWT auth, validates/parses X links, MySQL access |
+| `db` | MySQL 8 | Stores `users` and `links` (local container; external in deployed envs) |
+| `@videonim/x-url` | TypeScript (tsup) | Pure X/Twitter URL parser — reused by `server` |
+| `@videonim/contracts` | TypeScript + zod | Shared validation schemas, tag normalization, request types |
 
 ```
 browser ──▶ web (nginx :8080) ──/api──▶ server (:8000) ──▶ db (MySQL :3306)
 ```
 
-## Data model (two tables)
+**Shared libs are a future-split artifact, not a runtime dependency.** The server
+imports `@videonim/x-url` / `@videonim/contracts` from **local workspace source**
+and tsup **bundles** them into its image — it declares no `@videonim/*` deps and
+never pulls the published packages at build/run time. They're published to Fly so
+the monorepo *can* later split into separate services.
+
+### Data model (exactly two tables)
 
 - **users**: `id`, `username` (unique), `password_hash`, `created_at`
-- **links**: `id`, `user_id` → **FK to users** (`ON DELETE CASCADE`), `url`,
-  `author` (own indexed column, parsed from the URL), `tweet_id`, `tags` (JSON
-  array), `created_at`. A `(user_id, tweet_id)` unique key prevents the same
-  video being saved twice **on the same board**.
+- **links**: `id`, `user_id` → **FK** to `users` (`ON DELETE CASCADE`), `url`,
+  `author` (own indexed column), `tweet_id`, `tags` (JSON array), `created_at`.
+  A `(user_id, tweet_id)` unique key enforces per-board de-duplication.
 
-## Configuration & secrets
+### Configuration & secrets
 
-- Active environment from **`ENVIRONMENT`**: `local`|`test`|`preprod`|`prod`.
-  **Empty/unset → `local`.**
-- Non-secret settings live in `packages/server/config/<environment>.yaml`.
-- **Secrets come only from environment variables**: `JWT_SECRET`, `DB_PASSWORD`,
-  `DB_ROOT_PASSWORD` (local container), and optional `DB_HOST`/`DB_PORT`/`DB_NAME`/
-  `DB_USER` overrides (e.g. to point a deployed env at MySQL on EC2). The server
-  **fails fast** if a required secret is missing.
+- Active environment from **`ENVIRONMENT`**: `local | test | preprod | prod`
+  (empty → `local`). Non-secret settings live in `packages/server/config/<env>.yaml`.
+- **Secrets come only from env vars** — `JWT_SECRET`, `DB_PASSWORD`,
+  `DB_ROOT_PASSWORD` (local), plus optional `DB_HOST`/`DB_PORT`/`DB_NAME`/`DB_USER`
+  overrides. The server **fails fast** if a required secret is missing.
 
-## Running locally
+---
+
+## 3. Running it locally
+
+### Option A — Docker Compose (full stack)
 
 Prerequisites: Docker + Docker Compose.
 
 ```bash
-cp .env.example .env          # then fill in secrets (openssl rand -hex 32 for JWT_SECRET)
-docker compose up --build     # db → server → web
+cp .env.example .env          # fill in secrets — e.g. JWT_SECRET via: openssl rand -hex 32
+docker compose up --build     # builds & starts db → server → web
 # open http://localhost:8080
-```
+curl http://localhost:8080/api/healthz   # {"status":"ok","environment":"local"}
 
-Health check:
-
-```bash
-curl http://localhost:8080/api/healthz
-# {"status":"ok","environment":"local"}
-```
-
-Stop / clean up:
-
-```bash
 docker compose down           # stop (keeps data)
-docker compose down -v        # also wipe the MySQL volume
+docker compose down -v        # stop and wipe the MySQL volume
 ```
 
-## Build & test
+Note: the `server` image builds from the **repo root** (it bundles the workspace
+libs), which `docker-compose.yml` handles via `context: .` + `dockerfile:
+packages/server/Dockerfile`.
 
-The repo uses npm workspaces. With Node 20+ installed:
+### Option B — local builds & tests (Node 20+, 24 recommended)
 
 ```bash
-npm install                   # installs both workspaces
-npm run build                 # builds server (tsup) + web (vite)
-npm test                      # runs server + web Vitest suites
+npm install                   # installs all workspaces
+npm run build                 # builds libs first, then server (tsup) + web (vite)
+npm run typecheck             # libs + server
+npm test                      # x-url + contracts + server + web (Vitest)
 ```
 
-- **server** tests (Vitest + supertest) need MySQL. They use an isolated
-  `videonim_test` database (created by `db/init.sql`). Bring the DB up first
-  (`docker compose up -d db`); the suite connects via `DB_HOST`/`DB_PASSWORD`
-  from your environment.
-- **web** tests (Vitest + React Testing Library) need no services.
-
-No Node on your machine? Run everything in a container instead:
+- **x-url / contracts / web** tests need no services.
+- **server** tests (Vitest + supertest) need MySQL — they use an isolated
+  `videonim_test` DB. Start it first, then run with DB env vars:
 
 ```bash
 docker compose up -d db
-docker run --rm --network "$(basename "$PWD")_default" \
-  -e DB_HOST=db -e DB_USER=videonim \
-  -e DB_PASSWORD="$(grep ^DB_PASSWORD .env | cut -d= -f2)" \
-  -e JWT_SECRET=test-secret -e DB_NAME=videonim_test \
-  -v "$PWD":/repo -w /repo node:20-slim \
-  sh -c "npm install && npm test"
+DB_HOST=127.0.0.1 DB_USER=root DB_PASSWORD=<root-pw> DB_NAME=videonim_test \
+JWT_SECRET=test-secret ENVIRONMENT=local npm run test -w @videonim/server
 ```
 
-## API
+No Node on your machine? Run the whole thing in a `node:24` container, with a
+MySQL container on the same Docker network — `npm install && npm test`.
+
+### API
 
 All endpoints under `/api`; protected ones require `Authorization: Bearer <token>`.
 
-| Method | Path              | Auth | Description                              |
-|--------|-------------------|------|------------------------------------------|
-| GET    | `/healthz`        | no   | Liveness probe                           |
-| POST   | `/auth/register`  | no   | Create a user                            |
-| POST   | `/auth/login`     | no   | Get a JWT access token                   |
-| GET    | `/auth/me`        | yes  | Current user                             |
-| GET    | `/links?q=<term>` | yes  | List your links; `q` filters author/tag  |
-| POST   | `/links`          | yes  | Save a link (`{url, tags[]}`)            |
-| PATCH  | `/links/{id}`     | yes  | Update a link's tags                     |
-| DELETE | `/links/{id}`     | yes  | Delete one of your links                 |
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/healthz` | no | Liveness probe |
+| POST | `/auth/register` | no | Create a user |
+| POST | `/auth/login` | no | Get a JWT |
+| GET | `/auth/me` | yes | Current user |
+| GET | `/links?q=<term>` | yes | List your links; `q` filters author/tag |
+| POST | `/links` | yes | Save a link (`{url, tags[]}`) |
+| PATCH | `/links/{id}` | yes | Update a link's tags |
+| DELETE | `/links/{id}` | yes | Delete one of your links |
 
-## Using the server as an npm package
+---
 
-`@videonim/server` ships an ESM build with type declarations:
+## 4. How CI works
 
-- **CLI**: `npx videonim-server` (reads `ENVIRONMENT` + env secrets, starts on `:8000`).
-- **Library**: mount the Express app into your own server.
+CI is GitHub Actions (`.github/workflows/ci.yml`). It **builds, scans, and
+publishes artifacts to JFrog Fly — it does not deploy to any cluster.**
+Authentication is **OIDC** via `jfrog/fly-action@v1` (the workflow has
+`permissions: id-token: write`); **no Fly token is stored in the repo.**
 
-```ts
-import { create_app, create_pool, ensure_schema } from '@videonim/server'
+Three jobs:
 
-const pool = create_pool(settings)
-await ensure_schema(pool)
-const app = create_app(settings, pool)
-app.listen(8000)
-```
+1. **`test`** (every push/PR) — MySQL service container; `npm ci`, `npm run
+   typecheck`, `npm test` (all four packages).
+2. **`build_scan_push`** (main only) — builds the `videonim-server` (root context)
+   and `videonim-web` images, **scans them with Trivy** (fails on HIGH/CRITICAL,
+   `--ignore-unfixed`), then pushes both to the Fly Docker registry tagged with the
+   commit **SHA** and **`latest`**.
+   *Trivy stays — Fly has no native CVE scanner or CI gate.*
+3. **`publish_package`** (main only) — builds the libs + server and publishes
+   `@videonim/x-url`, `@videonim/contracts`, `@videonim/server` to the Fly **npm**
+   registry. `jfrog/fly-action@v1` configures the runner's `.npmrc` (registry +
+   OIDC token), so `npm publish` resolves to Fly. Versions are **CI-derived**:
+   `<major>.<minor>.<run_number>` (bump major/minor in `package.json`).
+
+> Do **not** remove `jfrog/fly-action@v1` — it *is* the registry + auth setup for
+> both Docker and npm. Without it, pushes/publishes go nowhere (or to public npm).
+
+### What a Helm chart + ArgoCD would need (deployment is illustrative, not in this repo)
+
+CI only publishes artifacts; **ArgoCD would be the deployer and Fly would track
+the result.** For a chart driven by ArgoCD to run and be tracked by Fly:
+
+- **Images reference the Fly registry** — `lucybscale.jfrog.io/docker/videonim-server:<tag>`
+  and `…/videonim-web:<tag>` (pin to the commit-SHA tag for prod; `:latest` is fine
+  for `test`).
+- **A Fly environment-scoped image pull secret** exists in the target namespace and
+  is referenced via `imagePullSecrets`. Create it out-of-band per environment
+  (`fly-<env>-registry-secret`, e.g. `fly-test-registry-secret`) — ArgoCD/Fly do
+  **not** create it for you, and the matching **Fly runtime environment must already
+  exist**. When the cluster makes the authenticated pull with that token, Fly
+  records the deployment under that environment. (`imagePullPolicy: Always` is
+  recommended so each rollout triggers a fresh, tracked pull — not a strict Fly
+  requirement, but the reliable way to register it.)
+- **Config & secrets**: a `ConfigMap` for non-secret env (`ENVIRONMENT`, `DB_*`),
+  and a `Secret` for `JWT_SECRET` / `DB_PASSWORD` created **out-of-band** (never
+  committed).
+- **Stable service names** `server` and `web` — the web nginx proxies `/api/` to
+  `http://server:8000`, so the backend Service must be named `server`.
+- **A database** — an in-cluster MySQL (local/test) or an external DB via the
+  `DB_HOST`/`DB_PASSWORD` overrides.
+- **ArgoCD specifics**: ArgoCD reads the chart **from Git**, so the chart must be
+  **committed** and ArgoCD given **repo credentials** (this repo is private). An
+  ArgoCD `Application` points at the chart path, target revision (branch/tag), and
+  destination namespace, and syncs it.
+
+> A working local Helm chart (server + web + MySQL) for Docker Desktop Kubernetes
+> has been used for `test`-environment experiments; it is kept **local/uncommitted**
+> to preserve the repo's artifacts-only scope.
+
+---
 
 ## Security notes
 
-- Passwords hashed with **bcrypt** (bcryptjs); login errors are generic.
-- **JWT** auth (HS256), configurable expiry, secret from env only.
-- All DB access uses **parameterized** queries (mysql2) — no SQL injection.
-- Strict **input validation** with **zod** (URL pattern, length caps, tag limits).
+- Passwords hashed with **bcrypt** (bcryptjs); generic auth errors (no user enumeration).
+- **JWT** (HS256), configurable expiry, secret from env only.
+- **Parameterized** queries only (mysql2) — no SQL injection, including tag search.
+- Strict **zod** input validation (URL pattern, length caps, tag count/length).
 - Every link query is **scoped to the current user**; create/update/delete check
-  ownership (no IDOR). The duplicate rule is **per user**.
-- nginx sends security headers (CSP allows only the X embed widget's hosts).
-- Containers run as **non-root**; `.env`/secrets stay out of images and git.
+  ownership (no IDOR).
+- nginx sends security headers / CSP (allows only the X embed widget's hosts).
+- Containers run **non-root**; base images are security-patched; `.env`/secrets stay
+  out of images and git.
 
-## Not in this iteration
+## Not yet
 
-- No Terraform / cloud infra yet.
-- CI + publishing to the JFrog Fly registry, and E2E (Playwright), come next.
-- Username + password auth now; linking to X/OAuth accounts is planned later.
+- No Terraform / cloud infra — local-first; CI publishes to Fly but does not deploy.
+- Auth is username + password; linking X/OAuth accounts is planned.
