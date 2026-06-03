@@ -12,7 +12,7 @@ import {
   verify_password,
   type AuthedRequest,
 } from '../security'
-import { format_zod_error, user_create_schema, user_login_schema } from '../schemas'
+import { format_zod_error, user_create_schema, user_login_schema } from '@videonim/contracts'
 import { serialize_user, type UserRow } from '../serializers'
 
 interface UserWithHash extends UserRow {

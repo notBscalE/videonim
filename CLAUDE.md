@@ -3,7 +3,11 @@
 Videonim is a personal board for saving and tagging X (Twitter) videos. It is an
 npm-workspaces monorepo: `packages/server` (Node + TypeScript API, Express +
 MySQL — publishable as `@videonim/server`) and `packages/web` (React + Vite, served
-by nginx). All services are containerized; MySQL is local in Docker now and moves to
+by nginx), plus two shared libraries published to Fly — `packages/x-url`
+(`@videonim/x-url`, pure X-URL parsing) and `packages/contracts`
+(`@videonim/contracts`, zod validation schemas + tag rules). The server bundles
+the shared libs into its image via tsup (so its Dockerfile builds from the repo
+root). All services are containerized; MySQL is local in Docker now and moves to
 EC2 when deployed.
 
 These guidelines are **binding**. Follow them for all new and changed code.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { parse_x_video_url } from '../src/urlParser'
+import { parse_x_video_url } from '../src/index'
 
 describe('parse_x_video_url', () => {
   it.each([

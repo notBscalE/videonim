@@ -8,4 +8,8 @@ export default defineConfig({
   dts: true,
   clean: true,
   sourcemap: false,
+  // Bundle the in-repo workspace libs into the server output so the runtime
+  // image stays self-contained (they're devDependencies, not installed at
+  // runtime). They're still published to Fly as standalone artifacts.
+  noExternal: ['@videonim/x-url', '@videonim/contracts'],
 })
