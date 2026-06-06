@@ -1,7 +1,5 @@
 # Videonim
 
-## 1. What the app does
-
 Videonim is a personal board for saving and tagging **X (Twitter) videos**. Each
 user has a private board and can:
 
@@ -17,7 +15,7 @@ Boards are private (JWT auth), duplicates are prevented **per user** (keyed on
 
 ---
 
-## 2. Directory structure & components
+## Directory structure & components
 
 npm-workspaces monorepo. Two **apps** (`server`, `web`) and two **shared libraries**
 (`x-url`, `contracts`) that are published to JFrog Fly as standalone artifacts:
@@ -62,7 +60,9 @@ and tsup **bundles** them into its image — it declares no `@videonim/*` deps a
 never pulls the published packages at build/run time. They're published to Fly so
 the monorepo *can* later split into separate services.
 
-### Data model (exactly two tables)
+### Data model
+
+The data is saved in a regular MySQL database, in these two tables:
 
 - **users**: `id`, `username` (unique), `password_hash`, `created_at`
 - **links**: `id`, `user_id` → **FK** to `users` (`ON DELETE CASCADE`), `url`,
@@ -79,7 +79,7 @@ the monorepo *can* later split into separate services.
 
 ---
 
-## 3. Running it locally
+## Running it locally
 
 ### Option A — Docker Compose (full stack)
 
@@ -138,10 +138,11 @@ All endpoints under `/api`; protected ones require `Authorization: Bearer <token
 
 ---
 
-## 4. How CI works
+## Run the CI
 
-CI is GitHub Actions (`.github/workflows/ci.yml`). It **builds, scans, and
-publishes artifacts to JFrog Fly — it does not deploy to any cluster.**
+CI is GitHub Actions (`.github/workflows/ci.yml`), integrated with Fly.
+It **builds, scans, and publishes artifacts to JFrog Fly — it does not
+deploy to any cluster.**
 Authentication is **OIDC** via `jfrog/fly-action@v1` (the workflow has
 `permissions: id-token: write`); **no Fly token is stored in the repo.**
 
