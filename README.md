@@ -104,9 +104,15 @@ server **fails fast** if a required one is missing.
 | `DB_PORT` | no | `3306` | server | Database port |
 | `DB_NAME` | no | `videonim` | server, db | Database name |
 | `DB_USER` | no | `videonim` | server, db | Database user |
-| `FLY_REGISTRY` | no | _empty_ → Docker Hub | compose / Docker build | Base-image registry prefix (trailing slash), e.g. `<host>/docker/` |
+| `FLY_REGISTRY` † | no | _empty_ → Docker Hub | compose / Docker build | Base-image registry prefix (trailing slash), e.g. `<host>/docker/` |
 
 🔒 = secret (never commit; keep in `.env` / env vars only).
+
+† All rows are **runtime environment variables** read by the server (or, for
+`DB_ROOT_PASSWORD`, the local MySQL container) — **except `FLY_REGISTRY`**, which is a
+**build-time** variable: it's used for `${FLY_REGISTRY}` substitution in
+`docker-compose.yml` and passed to the image build as the `REGISTRY` build arg
+(`docker build --build-arg REGISTRY=…`). It is *not* read by the running app.
 
 ---
 
