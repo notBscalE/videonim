@@ -196,10 +196,14 @@ deploy to any cluster.**
 Authentication is **OIDC** via `jfrog/fly-action@v1` (the workflow has
 `permissions: id-token: write`); **no Fly token is stored in the repo.**
 
-Three jobs:
+Four jobs:
 
-1. **`test`** (every push/PR) — MySQL service container; `npm ci`, `npm run
-   typecheck`, `npm test` (all four packages).
+0. **`changes`** (always) — detects whether a non-README file under the watched
+   paths changed. If only `README.md` files (or nothing relevant) changed, the jobs
+   below are skipped (so a skipped-but-required `test` check still lets README-only
+   PRs merge).
+1. **`test`** (when relevant files changed) — MySQL service container; `npm ci`,
+   `npm run typecheck`, `npm test` (all four packages).
 2. **`build_scan_push`** (main only) — builds the `videonim-server` (root context)
    and `videonim-web` images, **scans them with Trivy** (fails on HIGH/CRITICAL,
    `--ignore-unfixed`), then pushes both to the Fly Docker registry tagged with the
