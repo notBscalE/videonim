@@ -77,7 +77,7 @@ deployment-visibility layer (Fly does **not** replace Git or run deployments its
   (`fly-<env>-registry-secret`), so Fly shows what's running where.
 - **Decision records (ACT)** — agent decisions are captured into the gitignored
   `.fly/agent-trace-decision-records.md` as shared, repo-scoped project memory.
-- **Security gate** — image CVE scanning stays with **Trivy** in CI; Fly does not scan.
+- **Security gate** — images are CVE-scanned in CI with **Trivy** (fails on HIGH/CRITICAL).
 
 ### Data model
 
@@ -204,7 +204,6 @@ Three jobs:
    and `videonim-web` images, **scans them with Trivy** (fails on HIGH/CRITICAL,
    `--ignore-unfixed`), then pushes both to the Fly Docker registry tagged with the
    commit **SHA** and **`latest`**.
-   *Trivy stays — Fly has no native CVE scanner or CI gate.*
 3. **`publish_package`** (main only) — builds the libs + server and publishes
    `@videonim/x-url`, `@videonim/contracts`, `@videonim/server` to the Fly **npm**
    registry. `jfrog/fly-action@v1` configures the runner's `.npmrc` (registry +
