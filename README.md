@@ -94,25 +94,10 @@ Active environment comes from **`ENVIRONMENT`** (empty → `local`); non-secret 
 live in `packages/server/config/<env>.yaml`. **Secrets come only from env vars** — the
 server **fails fast** if a required one is missing.
 
-| Variable | Required | Default | Used by | Purpose |
-|---|---|---|---|---|
-| `ENVIRONMENT` | no | `local` | server | Selects `config/<env>.yaml` (`local`/`test`/`preprod`/`prod`) |
-| `JWT_SECRET` | **yes** 🔒 | — | server | Signs / verifies JWT auth tokens |
-| `DB_PASSWORD` | **yes** 🔒 | — | server, db | App database user password |
-| `DB_ROOT_PASSWORD` | **yes (compose)** 🔒 | — | db (local) | MySQL root password for the local container |
-| `DB_HOST` | no | `db` (compose) / per-env yaml | server | Database host (point at EC2/RDS in deployed envs) |
-| `DB_PORT` | no | `3306` | server | Database port |
-| `DB_NAME` | no | `videonim` | server, db | Database name |
-| `DB_USER` | no | `videonim` | server, db | Database user |
-| `FLY_REGISTRY` † | no | _empty_ → Docker Hub | compose / Docker build | Base-image registry prefix (trailing slash), e.g. `<host>/docker/` |
-
-🔒 = secret (never commit; keep in `.env` / env vars only).
-
-† All rows are **runtime environment variables** read by the server (or, for
-`DB_ROOT_PASSWORD`, the local MySQL container) — **except `FLY_REGISTRY`**, which is a
-**build-time** variable: it's used for `${FLY_REGISTRY}` substitution in
-`docker-compose.yml` and passed to the image build as the `REGISTRY` build arg
-(`docker build --build-arg REGISTRY=…`). It is *not* read by the running app.
+The exact variables you set depend on how you run the project — see the per-setup
+tables in [Running it locally](#running-it-locally): one for **Docker Compose** and one
+for **local builds & tests**. (Deployed environments additionally accept
+`DB_HOST` / `DB_PORT` overrides to point the server at an external database.)
 
 ---
 
@@ -132,10 +117,22 @@ docker compose down           # stop (keeps data)
 docker compose down -v        # stop and wipe the MySQL volume
 ```
 
-**Variables (from `.env`):** required — `DB_PASSWORD`, `DB_ROOT_PASSWORD`,
-`JWT_SECRET` (compose refuses to start without them). Optional — `FLY_REGISTRY`
-(pull base images through Fly instead of Docker Hub), `ENVIRONMENT`, `DB_NAME`,
-`DB_USER`. See the [Configuration & secrets](#configuration--secrets) table.
+**Variables** — all set in `.env`. The first three are **required** (compose refuses to
+start without them); the rest are optional. Note the **Type** column: every variable
+here is a runtime environment variable read by the containers, *except* `FLY_REGISTRY`,
+which only affects the image build.
+
+| Variable | Type | Required | Default | Purpose |
+|---|---|---|---|---|
+| `DB_PASSWORD` | runtime env 🔒 | **yes** | — | App DB user password (server + MySQL) |
+| `DB_ROOT_PASSWORD` | runtime env 🔒 | **yes** | — | MySQL root password (db container) |
+| `JWT_SECRET` | runtime env 🔒 | **yes** | — | Signs / verifies JWT auth tokens (server) |
+| `ENVIRONMENT` | runtime env | no | `local` | Selects `config/<env>.yaml` |
+| `DB_NAME` | runtime env | no | `videonim` | Database name |
+| `DB_USER` | runtime env | no | `videonim` | Database user |
+| `FLY_REGISTRY` | **build-time** | no | _empty_ → Docker Hub | Base-image registry prefix (trailing slash), e.g. `<host>/docker/`; used for `${…}` substitution + the `REGISTRY` build arg |
+
+🔒 = secret. (`DB_HOST`/`DB_PORT` are fixed to `db`/`3306` by compose, so you don't set them here.)
 
 Note: the `server` image builds from the **repo root** (it bundles the workspace
 libs), which `docker-compose.yml` handles via `context: .` + `dockerfile:
@@ -150,12 +147,20 @@ npm run typecheck             # libs + server
 npm test                      # x-url + contracts + server + web (Vitest)
 ```
 
-**Variables:** `npm install` / `build` / `typecheck` need **none**.
+**Variables** — `npm install` / `build` / `typecheck` and the **x-url / contracts / web**
+test suites need **none**. Only the **server** test suite needs MySQL + the vars below
+(all **runtime environment variables** — no build-time variables in this path):
 
-- **x-url / contracts / web** tests need no services and no variables.
-- **server** tests (Vitest + supertest) need MySQL plus these env vars:
-  `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `JWT_SECRET`, `ENVIRONMENT`. They use
-  an isolated `videonim_test` DB — start it first, then run with those vars:
+| Variable | Type | Required | Default | Purpose |
+|---|---|---|---|---|
+| `DB_PASSWORD` | runtime env 🔒 | **yes** | — | Password for your local MySQL |
+| `DB_HOST` | runtime env | recommended | per-env yaml | MySQL host — set `127.0.0.1` for host runs |
+| `DB_USER` | runtime env | recommended | `videonim` | MySQL user — set `root` if connecting as root |
+| `DB_NAME` | runtime env | no | `videonim_test` (forced by the test harness) | Isolated test database |
+| `JWT_SECRET` | runtime env | no | throwaway test default | Signs JWTs during tests |
+| `ENVIRONMENT` | runtime env | no | `local` | Selects `config/<env>.yaml` |
+
+🔒 = secret. Start MySQL first, then run with those vars:
 
 ```bash
 docker compose up -d db
