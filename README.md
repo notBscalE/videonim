@@ -60,6 +60,25 @@ and tsup **bundles** them into its image — it declares no `@videonim/*` deps a
 never pulls the published packages at build/run time. They're published to Fly so
 the monorepo *can* later split into separate services.
 
+### Using Fly
+
+The project is wired to **JFrog Fly** as its artifact registry, release tracker, and
+deployment-visibility layer (Fly does **not** replace Git or run deployments itself):
+
+- **Registry** — CI publishes the Docker images (`videonim-server`, `videonim-web`)
+  and the npm packages (`@videonim/x-url`, `@videonim/contracts`, `@videonim/server`)
+  to the Fly registry. Base images can also be pulled *through* Fly (see `FLY_REGISTRY`).
+- **CI auth** — `jfrog/fly-action@v1` authenticates with GitHub **OIDC** (no token in
+  the repo) and points Docker/npm at the Fly registry.
+- **Releases** — every `main` build becomes a traceable Fly **release** (commits, PRs,
+  artifacts, AI summary), versioned `<major>.<minor>.<run_number>`.
+- **Runtime environments** — deployments are tracked per environment (`test`, `prod`, …)
+  when a cluster pulls images using a Fly **environment-scoped pull secret**
+  (`fly-<env>-registry-secret`), so Fly shows what's running where.
+- **Decision records (ACT)** — agent decisions are captured into the gitignored
+  `.fly/agent-trace-decision-records.md` as shared, repo-scoped project memory.
+- **Security gate** — images are CVE-scanned in CI with **Trivy** (fails on HIGH/CRITICAL).
+
 ### Data model
 
 The data is saved in a regular MySQL database, in these two tables:
@@ -71,11 +90,14 @@ The data is saved in a regular MySQL database, in these two tables:
 
 ### Configuration & secrets
 
-- Active environment from **`ENVIRONMENT`**: `local | test | preprod | prod`
-  (empty → `local`). Non-secret settings live in `packages/server/config/<env>.yaml`.
-- **Secrets come only from env vars** — `JWT_SECRET`, `DB_PASSWORD`,
-  `DB_ROOT_PASSWORD` (local), plus optional `DB_HOST`/`DB_PORT`/`DB_NAME`/`DB_USER`
-  overrides. The server **fails fast** if a required secret is missing.
+Active environment comes from **`ENVIRONMENT`** (empty → `local`); non-secret settings
+live in `packages/server/config/<env>.yaml`. **Secrets come only from env vars** — the
+server **fails fast** if a required one is missing.
+
+The exact variables you set depend on how you run the project — see the per-setup
+tables in [Running it locally](#running-it-locally): one for **Docker Compose** and one
+for **local builds & tests**. (Deployed environments additionally accept
+`DB_HOST` / `DB_PORT` overrides to point the server at an external database.)
 
 ---
 
@@ -95,6 +117,23 @@ docker compose down           # stop (keeps data)
 docker compose down -v        # stop and wipe the MySQL volume
 ```
 
+**Variables** — all set in `.env`. The first three are **required** (compose refuses to
+start without them); the rest are optional. Note the **Type** column: every variable
+here is a runtime environment variable read by the containers, *except* `FLY_REGISTRY`,
+which only affects the image build.
+
+| Variable | Type | Required | Default | Purpose |
+|---|---|---|---|---|
+| `DB_PASSWORD` | runtime env 🔒 | **yes** | — | App DB user password (server + MySQL) |
+| `DB_ROOT_PASSWORD` | runtime env 🔒 | **yes** | — | MySQL root password (db container) |
+| `JWT_SECRET` | runtime env 🔒 | **yes** | — | Signs / verifies JWT auth tokens (server) |
+| `ENVIRONMENT` | runtime env | no | `local` | Selects `config/<env>.yaml` |
+| `DB_NAME` | runtime env | no | `videonim` | Database name |
+| `DB_USER` | runtime env | no | `videonim` | Database user |
+| `FLY_REGISTRY` | **build-time** | no | _empty_ → Docker Hub | Base-image registry prefix (trailing slash), e.g. `<host>/docker/`; used for `${…}` substitution + the `REGISTRY` build arg |
+
+🔒 = secret. (`DB_HOST`/`DB_PORT` are fixed to `db`/`3306` by compose, so you don't set them here.)
+
 Note: the `server` image builds from the **repo root** (it bundles the workspace
 libs), which `docker-compose.yml` handles via `context: .` + `dockerfile:
 packages/server/Dockerfile`.
@@ -108,9 +147,20 @@ npm run typecheck             # libs + server
 npm test                      # x-url + contracts + server + web (Vitest)
 ```
 
-- **x-url / contracts / web** tests need no services.
-- **server** tests (Vitest + supertest) need MySQL — they use an isolated
-  `videonim_test` DB. Start it first, then run with DB env vars:
+**Variables** — `npm install` / `build` / `typecheck` and the **x-url / contracts / web**
+test suites need **none**. Only the **server** test suite needs MySQL + the vars below
+(all **runtime environment variables** — no build-time variables in this path):
+
+| Variable | Type | Required | Default | Purpose |
+|---|---|---|---|---|
+| `DB_PASSWORD` | runtime env 🔒 | **yes** | — | Password for your local MySQL |
+| `DB_HOST` | runtime env | recommended | per-env yaml | MySQL host — set `127.0.0.1` for host runs |
+| `DB_USER` | runtime env | recommended | `videonim` | MySQL user — set `root` if connecting as root |
+| `DB_NAME` | runtime env | no | `videonim_test` (forced by the test harness) | Isolated test database |
+| `JWT_SECRET` | runtime env | no | throwaway test default | Signs JWTs during tests |
+| `ENVIRONMENT` | runtime env | no | `local` | Selects `config/<env>.yaml` |
+
+🔒 = secret. Start MySQL first, then run with those vars:
 
 ```bash
 docker compose up -d db
@@ -154,7 +204,6 @@ Three jobs:
    and `videonim-web` images, **scans them with Trivy** (fails on HIGH/CRITICAL,
    `--ignore-unfixed`), then pushes both to the Fly Docker registry tagged with the
    commit **SHA** and **`latest`**.
-   *Trivy stays — Fly has no native CVE scanner or CI gate.*
 3. **`publish_package`** (main only) — builds the libs + server and publishes
    `@videonim/x-url`, `@videonim/contracts`, `@videonim/server` to the Fly **npm**
    registry. `jfrog/fly-action@v1` configures the runner's `.npmrc` (registry +
@@ -169,17 +218,17 @@ Three jobs:
 CI only publishes artifacts; **ArgoCD would be the deployer and Fly would track
 the result.** For a chart driven by ArgoCD to run and be tracked by Fly:
 
-- **Images reference the Fly registry** — `lucybscale.jfrog.io/docker/videonim-server:<tag>`
+- **Images reference the Fly registry** — `<your-fly-subdomain>.jfrog.io/docker/videonim-server:<tag>`
   and `…/videonim-web:<tag>` (pin to the commit-SHA tag for prod; `:latest` is fine
-  for `test`).
+  for `test`). The registry host isn't hardcoded in the repo — base images use a
+  `REGISTRY` build arg (`FLY_REGISTRY` in compose), defaulting to public Docker Hub.
 - **A Fly environment-scoped image pull secret** exists in the target namespace and
   is referenced via `imagePullSecrets`. Create it out-of-band per environment
   (`fly-<env>-registry-secret`, e.g. `fly-test-registry-secret`) — ArgoCD/Fly do
   **not** create it for you, and the matching **Fly runtime environment must already
   exist**. When the cluster makes the authenticated pull with that token, Fly
   records the deployment under that environment. (`imagePullPolicy: Always` is
-  recommended so each rollout triggers a fresh, tracked pull — not a strict Fly
-  requirement, but the reliable way to register it.)
+  recommended so each rollout triggers a fresh, tracked pull that Fly records.)
 - **Config & secrets**: a `ConfigMap` for non-secret env (`ENVIRONMENT`, `DB_*`),
   and a `Secret` for `JWT_SECRET` / `DB_PASSWORD` created **out-of-band** (never
   committed).

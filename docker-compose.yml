@@ -1,10 +1,12 @@
 # Local development stack: db + server + web.
 # Secrets are supplied via a .env file (see .env.example) — never hardcoded.
+# FLY_REGISTRY (optional, with trailing slash) routes base images through a
+# registry, e.g. FLY_REGISTRY=<host>/docker/ ; empty default → public Docker Hub.
 name: videonim
 
 services:
   db:
-    image: lucybscale.jfrog.io/docker/mysql:8.0
+    image: ${FLY_REGISTRY:-}mysql:8.0
     environment:
       MYSQL_DATABASE: ${DB_NAME:-videonim}
       MYSQL_USER: ${DB_USER:-videonim}
@@ -28,6 +30,8 @@ services:
     build:
       context: .
       dockerfile: packages/server/Dockerfile
+      args:
+        REGISTRY: "${FLY_REGISTRY:-}"
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-local}
       DB_HOST: db
@@ -54,7 +58,10 @@ services:
     #   - "8000:8000"
 
   web:
-    build: ./packages/web
+    build:
+      context: ./packages/web
+      args:
+        REGISTRY: "${FLY_REGISTRY:-}"
     ports:
       - "8080:8080"
     depends_on:

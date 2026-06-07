@@ -3,8 +3,13 @@
 # The libs (@videonim/x-url, @videonim/contracts) are bundled into the server
 # output by tsup, so the runtime image installs only the server's prod deps.
 
+# Base-image registry prefix (include a trailing slash). Empty default → public
+# Docker Hub, so `docker build` works for anyone. CI / Fly users route base
+# images through their registry:  --build-arg REGISTRY=<host>/docker/
+ARG REGISTRY=
+
 # --- build stage: install the workspace and compile ---
-FROM lucybscale.jfrog.io/docker/node:24-slim AS build
+FROM ${REGISTRY}node:24-slim AS build
 WORKDIR /repo
 # Manifests first (better layer caching). All workspace package.jsons are needed
 # for `npm ci` to resolve the workspace from the root lockfile.
@@ -23,7 +28,7 @@ RUN npm run build -w @videonim/x-url \
  && npm run build -w @videonim/server
 
 # --- runtime stage: production deps only, non-root ---
-FROM lucybscale.jfrog.io/docker/node:24-slim AS runtime
+FROM ${REGISTRY}node:24-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 

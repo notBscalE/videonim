@@ -1,5 +1,10 @@
+# Base-image registry prefix (include a trailing slash). Empty default → public
+# Docker Hub. CI / Fly users route base images through their registry:
+#   --build-arg REGISTRY=<host>/docker/
+ARG REGISTRY=
+
 # --- build stage: compile the React app ---
-FROM lucybscale.jfrog.io/docker/node:24-alpine AS build
+FROM ${REGISTRY}node:24-alpine AS build
 WORKDIR /app
 
 COPY package.json ./
@@ -9,7 +14,7 @@ COPY . .
 RUN npm run build
 
 # --- runtime stage: serve static files via unprivileged nginx ---
-FROM lucybscale.jfrog.io/docker/nginxinc/nginx-unprivileged:1.27-alpine
+FROM ${REGISTRY}nginxinc/nginx-unprivileged:1.27-alpine
 # Pull in the latest Alpine security patches (base image lags behind apk
 # advisories, e.g. libxml2/musl/nghttp2/zlib). Needs root; the base image's
 # unprivileged user (101) is restored afterwards.
