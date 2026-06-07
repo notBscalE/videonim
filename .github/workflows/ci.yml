@@ -6,7 +6,9 @@ name: CI
 #
 # Only runs when something that affects the build/tests/artifacts changes — the
 # CI workflow itself, the DB schema, any package source, or the root manifests.
-# Docs-only changes (README, CONTRIBUTING, etc.) don't trigger a run.
+# README.md files are excluded (the trailing `!` patterns), so a change that
+# touches ONLY README files is skipped — but a change that also touches real code
+# still triggers a run. Other docs (CONTRIBUTING, etc.) are outside these paths.
 on:
   push:
     branches: [main]
@@ -16,6 +18,7 @@ on:
       - 'packages/**'
       - 'package.json'
       - 'package-lock.json'
+      - '!**/README.md'
   pull_request:
     paths:
       - '.github/workflows/ci.yml'
@@ -23,6 +26,7 @@ on:
       - 'packages/**'
       - 'package.json'
       - 'package-lock.json'
+      - '!**/README.md'
 
 # OIDC token needed by jfrog/fly-action (Fly auth).
 permissions:
