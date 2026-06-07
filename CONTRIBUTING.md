@@ -59,7 +59,7 @@ The registry host is **not hardcoded** — CI resolves it from `jfrog/fly-action
 GitHub OIDC at run time, so once your fork is connected, its CI publishes to **your own**
 Fly tenant (never the upstream project's).
 
-1. **Install JFrog Fly Desktop** and sign in with your own account.
+1. **Install JFrog Fly Desktop** and sign in with your own account. If you don't have an account - sign up and set up your team subdomain
 2. **Connect your fork** (`<you>/videonim`) to Fly via the GitHub App, so CI OIDC auth
    and decision-record capture work for your repo.
 3. **(Local, optional)** to pull base images through your Fly instead of Docker Hub, set
