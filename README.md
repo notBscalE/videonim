@@ -245,10 +245,6 @@ the result.** For a chart driven by ArgoCD to run and be tracked by Fly:
   ArgoCD `Application` points at the chart path, target revision (branch/tag), and
   destination namespace, and syncs it.
 
-> A working local Helm chart (server + web + MySQL) for Docker Desktop Kubernetes
-> has been used for `test`-environment experiments; it is kept **local/uncommitted**
-> to preserve the repo's artifacts-only scope.
-
 ---
 
 ## Security notes
