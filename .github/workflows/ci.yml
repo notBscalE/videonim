@@ -1,32 +1,15 @@
 name: CI
 
-# test (always) -> on main: build + scan + push the Docker images to the Fly
-# registry, and publish the @videonim/server npm package to Fly. No cloud
-# deploy — artifacts just land in JFrog Fly.
-#
-# Only runs when something that affects the build/tests/artifacts changes — the
-# CI workflow itself, the DB schema, any package source, or the root manifests.
-# README.md files are excluded (the trailing `!` patterns), so a change that
-# touches ONLY README files is skipped — but a change that also touches real code
-# still triggers a run. Other docs (CONTRIBUTING, etc.) are outside these paths.
+# The workflow ALWAYS triggers; the `changes` job decides whether the real work
+# runs. A change touching only README.md (or nothing relevant) skips test/build/
+# publish — but `test` is still reported (as a skipped→passing check), so it can be
+# a *required* status check for branch protection without blocking README-only PRs.
+# A change that also touches real code (packages/**, db/**, manifests, the workflow)
+# runs the full pipeline.
 on:
   push:
     branches: [main]
-    paths:
-      - '.github/workflows/ci.yml'
-      - 'db/**'
-      - 'packages/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - '!**/README.md'
   pull_request:
-    paths:
-      - '.github/workflows/ci.yml'
-      - 'db/**'
-      - 'packages/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - '!**/README.md'
 
 # OIDC token needed by jfrog/fly-action (Fly auth).
 permissions:
@@ -38,8 +21,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # ── Decide whether the real jobs run ──────────────────────────────────────────
+  # `run` is true when a non-README file under the watched paths changed.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            code:
+              - '.github/workflows/ci.yml'
+              - 'db/**'
+              - 'packages/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - '!**/README.md'
+
   # ── Lint types + run both test suites ─────────────────────────────────────────
   test:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     services:
       mysql:
@@ -78,8 +83,8 @@ jobs:
 
   # ── Build, security-scan, and push images to the Fly registry ─────────────────
   build_scan_push:
-    needs: test
-    if: github.ref == 'refs/heads/main'
+    needs: [changes, test]
+    if: needs.changes.outputs.run == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -120,8 +125,8 @@ jobs:
 
   # ── Publish the npm packages to the Fly registry ──────────────────────────────
   publish_package:
-    needs: test
-    if: github.ref == 'refs/heads/main'
+    needs: [changes, test]
+    if: needs.changes.outputs.run == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
