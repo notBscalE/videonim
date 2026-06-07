@@ -60,6 +60,25 @@ and tsup **bundles** them into its image — it declares no `@videonim/*` deps a
 never pulls the published packages at build/run time. They're published to Fly so
 the monorepo *can* later split into separate services.
 
+### Using Fly
+
+The project is wired to **JFrog Fly** as its artifact registry, release tracker, and
+deployment-visibility layer (Fly does **not** replace Git or run deployments itself):
+
+- **Registry** — CI publishes the Docker images (`videonim-server`, `videonim-web`)
+  and the npm packages (`@videonim/x-url`, `@videonim/contracts`, `@videonim/server`)
+  to the Fly registry. Base images can also be pulled *through* Fly (see `FLY_REGISTRY`).
+- **CI auth** — `jfrog/fly-action@v1` authenticates with GitHub **OIDC** (no token in
+  the repo) and points Docker/npm at the Fly registry.
+- **Releases** — every `main` build becomes a traceable Fly **release** (commits, PRs,
+  artifacts, AI summary), versioned `<major>.<minor>.<run_number>`.
+- **Runtime environments** — deployments are tracked per environment (`test`, `prod`, …)
+  when a cluster pulls images using a Fly **environment-scoped pull secret**
+  (`fly-<env>-registry-secret`), so Fly shows what's running where.
+- **Decision records (ACT)** — agent decisions are captured into the gitignored
+  `.fly/agent-trace-decision-records.md` as shared, repo-scoped project memory.
+- **Security gate** — image CVE scanning stays with **Trivy** in CI; Fly does not scan.
+
 ### Data model
 
 The data is saved in a regular MySQL database, in these two tables:
@@ -71,11 +90,23 @@ The data is saved in a regular MySQL database, in these two tables:
 
 ### Configuration & secrets
 
-- Active environment from **`ENVIRONMENT`**: `local | test | preprod | prod`
-  (empty → `local`). Non-secret settings live in `packages/server/config/<env>.yaml`.
-- **Secrets come only from env vars** — `JWT_SECRET`, `DB_PASSWORD`,
-  `DB_ROOT_PASSWORD` (local), plus optional `DB_HOST`/`DB_PORT`/`DB_NAME`/`DB_USER`
-  overrides. The server **fails fast** if a required secret is missing.
+Active environment comes from **`ENVIRONMENT`** (empty → `local`); non-secret settings
+live in `packages/server/config/<env>.yaml`. **Secrets come only from env vars** — the
+server **fails fast** if a required one is missing.
+
+| Variable | Required | Default | Used by | Purpose |
+|---|---|---|---|---|
+| `ENVIRONMENT` | no | `local` | server | Selects `config/<env>.yaml` (`local`/`test`/`preprod`/`prod`) |
+| `JWT_SECRET` | **yes** 🔒 | — | server | Signs / verifies JWT auth tokens |
+| `DB_PASSWORD` | **yes** 🔒 | — | server, db | App database user password |
+| `DB_ROOT_PASSWORD` | **yes (compose)** 🔒 | — | db (local) | MySQL root password for the local container |
+| `DB_HOST` | no | `db` (compose) / per-env yaml | server | Database host (point at EC2/RDS in deployed envs) |
+| `DB_PORT` | no | `3306` | server | Database port |
+| `DB_NAME` | no | `videonim` | server, db | Database name |
+| `DB_USER` | no | `videonim` | server, db | Database user |
+| `FLY_REGISTRY` | no | _empty_ → Docker Hub | compose / Docker build | Base-image registry prefix (trailing slash), e.g. `<host>/docker/` |
+
+🔒 = secret (never commit; keep in `.env` / env vars only).
 
 ---
 
@@ -95,6 +126,11 @@ docker compose down           # stop (keeps data)
 docker compose down -v        # stop and wipe the MySQL volume
 ```
 
+**Variables (from `.env`):** required — `DB_PASSWORD`, `DB_ROOT_PASSWORD`,
+`JWT_SECRET` (compose refuses to start without them). Optional — `FLY_REGISTRY`
+(pull base images through Fly instead of Docker Hub), `ENVIRONMENT`, `DB_NAME`,
+`DB_USER`. See the [Configuration & secrets](#configuration--secrets) table.
+
 Note: the `server` image builds from the **repo root** (it bundles the workspace
 libs), which `docker-compose.yml` handles via `context: .` + `dockerfile:
 packages/server/Dockerfile`.
@@ -108,9 +144,12 @@ npm run typecheck             # libs + server
 npm test                      # x-url + contracts + server + web (Vitest)
 ```
 
-- **x-url / contracts / web** tests need no services.
-- **server** tests (Vitest + supertest) need MySQL — they use an isolated
-  `videonim_test` DB. Start it first, then run with DB env vars:
+**Variables:** `npm install` / `build` / `typecheck` need **none**.
+
+- **x-url / contracts / web** tests need no services and no variables.
+- **server** tests (Vitest + supertest) need MySQL plus these env vars:
+  `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `JWT_SECRET`, `ENVIRONMENT`. They use
+  an isolated `videonim_test` DB — start it first, then run with those vars:
 
 ```bash
 docker compose up -d db
