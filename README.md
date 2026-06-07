@@ -228,8 +228,7 @@ the result.** For a chart driven by ArgoCD to run and be tracked by Fly:
   **not** create it for you, and the matching **Fly runtime environment must already
   exist**. When the cluster makes the authenticated pull with that token, Fly
   records the deployment under that environment. (`imagePullPolicy: Always` is
-  recommended so each rollout triggers a fresh, tracked pull — not a strict Fly
-  requirement, but the reliable way to register it.)
+  recommended so each rollout triggers a fresh, tracked pull that Fly records.)
 - **Config & secrets**: a `ConfigMap` for non-secret env (`ENVIRONMENT`, `DB_*`),
   and a `Secret` for `JWT_SECRET` / `DB_PASSWORD` created **out-of-band** (never
   committed).

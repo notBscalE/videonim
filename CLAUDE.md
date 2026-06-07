@@ -77,9 +77,8 @@ These guidelines are **binding**. Follow them for all new and changed code.
   to any cluster.
 - **Package versions are CI-derived**: published as `<major>.<minor>.<run_number>`
   at publish time (no commit-back). Bump major/minor by editing `package.json`.
-- **Security gate is Trivy** (fail on HIGH/CRITICAL, `--ignore-unfixed`). Fly has
-  **no** native CVE scanning or CI gate, so Trivy stays — do not remove it in
-  favor of Fly. Fly is for artifact/release/deployment tracking, not scanning.
+- **Security gate is Trivy** (fail on HIGH/CRITICAL, `--ignore-unfixed`) — keep it as
+  the image CVE gate. Fly handles artifact/release/deployment tracking.
 - **Verify end-to-end after every change**: typecheck, build, run the test suites
   (Vitest: x-url + contracts + server + web), and a live `docker compose` check.
 - Keep tests green and add coverage for new behavior.
