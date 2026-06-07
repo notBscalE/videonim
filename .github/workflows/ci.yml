@@ -71,9 +71,11 @@ jobs:
 
       - name: Build images
         run: |
-          # server builds from the repo root (monorepo: bundles the workspace libs).
-          docker build -t videonim-server:${{ github.sha }} -f packages/server/Dockerfile .
-          docker build -t videonim-web:${{ github.sha }} packages/web
+          # Route base images through the Fly registry (host comes from fly-action,
+          # not hardcoded in the repo). server builds from the repo root.
+          reg="${FLY_REGISTRY_SUBDOMAIN}/docker/"
+          docker build --build-arg REGISTRY="$reg" -t videonim-server:${{ github.sha }} -f packages/server/Dockerfile .
+          docker build --build-arg REGISTRY="$reg" -t videonim-web:${{ github.sha }} packages/web
 
       # Gate the build on image vulnerabilities (Xray also scans on the
       # registry side after push).

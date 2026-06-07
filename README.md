@@ -169,9 +169,10 @@ Three jobs:
 CI only publishes artifacts; **ArgoCD would be the deployer and Fly would track
 the result.** For a chart driven by ArgoCD to run and be tracked by Fly:
 
-- **Images reference the Fly registry** — `lucybscale.jfrog.io/docker/videonim-server:<tag>`
+- **Images reference the Fly registry** — `<your-fly-subdomain>.jfrog.io/docker/videonim-server:<tag>`
   and `…/videonim-web:<tag>` (pin to the commit-SHA tag for prod; `:latest` is fine
-  for `test`).
+  for `test`). The registry host isn't hardcoded in the repo — base images use a
+  `REGISTRY` build arg (`FLY_REGISTRY` in compose), defaulting to public Docker Hub.
 - **A Fly environment-scoped image pull secret** exists in the target namespace and
   is referenced via `imagePullSecrets`. Create it out-of-band per environment
   (`fly-<env>-registry-secret`, e.g. `fly-test-registry-secret`) — ArgoCD/Fly do
