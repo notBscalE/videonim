@@ -1,0 +1,25 @@
+[project]
+name = "videonim-video-search"
+version = "1.0.0"
+description = "Videonim internal video-search service — URL validation, tag normalization, video resolution."
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.140.0",
+    "uvicorn[standard]>=0.51.0",
+    "pydantic>=2.13.4",
+    "yt-dlp>=2026.6.9",
+]
+
+[build-system]
+requires = ["hatchling>=1.31.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/video_search"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+    "httpx>=0.28.1",
+]

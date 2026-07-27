@@ -4,14 +4,10 @@
   "version": "1.0.0",
   "description": "Videonim — save and tag X (Twitter) videos on a personal board.",
   "workspaces": [
-    "packages/*"
+    "services/frontend"
   ],
   "scripts": {
-    "build:libs": "npm run build -w @videonim/x-url && npm run build -w @videonim/contracts",
-    "build": "npm run build:libs && npm run build -w @videonim/server && npm run build -w @videonim/web",
-    "test": "npm run build:libs && npm run test -w @videonim/x-url && npm run test -w @videonim/contracts && npm run test -w @videonim/server && npm run test -w @videonim/web",
-    "typecheck": "npm run build:libs && npm run typecheck -w @videonim/x-url && npm run typecheck -w @videonim/contracts && npm run typecheck -w @videonim/server",
-    "dev:server": "npm run build:libs && npm run dev -w @videonim/server",
+    "test": "npm test -w @videonim/web",
     "dev:web": "npm run dev -w @videonim/web"
   },
   "engines": {

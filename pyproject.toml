@@ -1,0 +1,21 @@
+# uv workspace root — Python services only.
+# The web frontend (services/frontend) is managed by npm separately.
+
+[project]
+name = "videonim"
+version = "0.1.0"
+description = "Videonim monorepo workspace root."
+requires-python = ">=3.12"
+
+[tool.uv.workspace]
+members = [
+    "services/apiservice",
+    "services/db-connect",
+    "services/video-search",
+    "services/auth",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+addopts = "--import-mode=importlib"
