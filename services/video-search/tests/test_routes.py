@@ -1,4 +1,4 @@
-"""Integration-style tests for video-search routes (no yt-dlp network calls)."""
+"""Integration-style tests for video-search routes (fxTwitter API is mocked)."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,7 +8,6 @@ from video_search.main import create_app
 
 @pytest.fixture()
 def client(monkeypatch):
-    import os
     monkeypatch.setenv("SERVICE_TOKEN", "test-token")
     app = create_app()
     with TestClient(app) as c:
@@ -46,14 +45,14 @@ def test_resolve_invalid_url(client):
     assert resp.status_code == 422
 
 
-def test_resolve_valid_url_fallback(client, monkeypatch):
-    """With yt-dlp mocked to fail, we get the constructed fallback URL."""
-    import video_search.resolver as resolver_mod
+def test_resolve_api_failure_fallback(client, monkeypatch):
+    """When the fxTwitter API fails, the endpoint returns the constructed fallback URL."""
+    import video_search.routes.resolve as routes_mod
 
-    async def _fake_resolve(parsed, timeout=30):
+    async def _fake_resolve(parsed, http, timeout=30):
         return parsed.base_url + "/video/1"
 
-    monkeypatch.setattr(resolver_mod, "resolve_embed_url", _fake_resolve)
+    monkeypatch.setattr(routes_mod, "resolve_embed_url", _fake_resolve)
 
     resp = client.post(
         "/resolve",
@@ -64,4 +63,22 @@ def test_resolve_valid_url_fallback(client, monkeypatch):
     data = resp.json()
     assert data["author"] == "jack"
     assert data["tweet_id"] == "20"
-    assert data["embed_url"].endswith("/video/1")
+    assert data["embed_url"] == "https://x.com/jack/status/20/video/1"
+
+
+def test_resolve_direct_video(client, monkeypatch):
+    """When the fxTwitter API returns a direct video, that URL is used."""
+    import video_search.routes.resolve as routes_mod
+
+    async def _fake_resolve(parsed, http, timeout=30):
+        return "https://x.com/jack/status/20/video/1"
+
+    monkeypatch.setattr(routes_mod, "resolve_embed_url", _fake_resolve)
+
+    resp = client.post(
+        "/resolve",
+        json={"url": "https://x.com/jack/status/20"},
+        headers=HEADERS,
+    )
+    assert resp.status_code == 200
+    assert resp.json()["embed_url"] == "https://x.com/jack/status/20/video/1"

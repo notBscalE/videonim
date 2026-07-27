@@ -2,7 +2,7 @@
 Routes for video resolution and tag validation.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
 from video_search.config import get_settings
@@ -39,12 +39,12 @@ class ValidateTagsResponse(BaseModel):
 
 
 @router.post("/resolve", response_model=ResolveResponse)
-async def resolve(body: ResolveRequest) -> ResolveResponse:
+async def resolve(request: Request, body: ResolveRequest) -> ResolveResponse:
     """
     Validate an X/Twitter URL and return its embeddable /video/1 URL.
 
-    yt-dlp follows quote-tweet chains to find the original video tweet.
-    Falls back to constructing the URL from the parsed tweet ID if yt-dlp fails.
+    Calls the fxTwitter API to follow quote-tweet chains and find the video tweet.
+    Falls back to constructing the URL from the parsed tweet ID if the API fails.
     """
     parsed: ParsedUrl | None = parse_x_url(body.url)
     if parsed is None:
@@ -54,7 +54,9 @@ async def resolve(body: ResolveRequest) -> ResolveResponse:
         )
 
     settings = get_settings()
-    embed_url = await resolve_embed_url(parsed, timeout=settings.resolve_timeout)
+    embed_url = await resolve_embed_url(
+        parsed, http=request.app.state.http, timeout=settings.resolve_timeout
+    )
 
     return ResolveResponse(
         url=parsed.base_url,

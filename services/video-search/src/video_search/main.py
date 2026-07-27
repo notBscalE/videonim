@@ -11,6 +11,7 @@ import logging
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
+import httpx
 from fastapi import FastAPI
 
 from video_search.config import get_settings
@@ -22,7 +23,10 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     app.state.settings = settings
     logging.basicConfig(level=settings.log_level)
-    yield
+    # Shared httpx client for fxTwitter API calls (connection pooling, keep-alive).
+    async with httpx.AsyncClient() as http:
+        app.state.http = http
+        yield
 
 
 def create_app() -> FastAPI:
