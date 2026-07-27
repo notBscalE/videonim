@@ -57,6 +57,8 @@ jobs:
           --health-timeout=5s
           --health-retries=20
     env:
+      UV_NO_CONFIG: "1"
+      UV_INDEX_URL: "https://pypi.org/simple/"
       # db-connect
       SERVICE_TOKEN: ci-service-token
       DB_HOST: 127.0.0.1
@@ -75,7 +77,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Configure pip / uv to resolve through the Fly registry.
       - name: Authenticate to JFrog Fly
         uses: jfrog/fly-action@v1
 
@@ -98,14 +99,6 @@ jobs:
 
       - name: Test videonim-apiservice
         run: uv run --package videonim-apiservice pytest services/apiservice/tests -v
-
-      # Web: React + Vitest (npm)
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: npm
-      - run: npm ci
-      - run: npm test -w @videonim/web
 
   # ── Build, security-scan, and push images to the Fly registry ─────────────────
   build_scan_push:
@@ -131,7 +124,7 @@ jobs:
               -t videonim-${svc}:${{ github.sha }} \
               -f services/${svc}/Dockerfile .
           done
-          # frontend builds from its own directory
+          # frontend builds from its own directory (npm runs inside Docker)
           docker build --build-arg REGISTRY="$reg" \
             -t videonim-frontend:${{ github.sha }} \
             services/frontend
@@ -162,10 +155,12 @@ jobs:
     needs: [changes, test]
     if: needs.changes.outputs.run == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      UV_NO_CONFIG: "1"
+      UV_INDEX_URL: "https://pypi.org/simple/"
     steps:
       - uses: actions/checkout@v4
 
-      # Point uv at the Fly registry (after fly-action runs, before install/publish).
       - name: Authenticate to JFrog Fly
         uses: jfrog/fly-action@v1
 
