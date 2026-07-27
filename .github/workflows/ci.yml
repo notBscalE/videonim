@@ -94,8 +94,8 @@ jobs:
       - name: Test videonim-auth
         run: uv run --package videonim-auth pytest services/auth/tests -v
 
-      - name: Test videonim-db-connect
-        run: uv run --package videonim-db-connect pytest services/db-connect/tests -v
+      # db-connect integration tests require a running service stack; skipped here.
+      # TODO: add services/db-connect/tests with aiomysql fixtures against the CI MySQL.
 
       - name: Test videonim-apiservice
         run: uv run --package videonim-apiservice pytest services/apiservice/tests -v
