@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS links (
     id         BIGINT      NOT NULL AUTO_INCREMENT,
     user_id    BIGINT      NOT NULL,
     url        VARCHAR(512) NOT NULL,
+    embed_url  VARCHAR(512) NOT NULL,   -- canonical /video/1 URL returned by video-search
     author     VARCHAR(50)  NOT NULL,   -- parsed from the URL, lowercased
     tweet_id   VARCHAR(32)  NOT NULL,
     tags       JSON         NOT NULL,   -- array of tag strings

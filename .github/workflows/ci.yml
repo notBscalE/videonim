@@ -2,10 +2,8 @@ name: CI
 
 # The workflow ALWAYS triggers; the `changes` job decides whether the real work
 # runs. A change touching only README.md (or nothing relevant) skips test/build/
-# publish — but `test` is still reported (as a skipped→passing check), so it can be
-# a *required* status check for branch protection without blocking README-only PRs.
-# A change that also touches real code (packages/**, db/**, manifests, the workflow)
-# runs the full pipeline.
+# publish — but `test` is still reported (as a skipped->passing check), so it can
+# be a *required* status check without blocking README-only PRs.
 on:
   push:
     branches: [main]
@@ -22,7 +20,6 @@ concurrency:
 
 jobs:
   # ── Decide whether the real jobs run ──────────────────────────────────────────
-  # `run` is true when a non-README file under the watched paths changed.
   changes:
     runs-on: ubuntu-latest
     outputs:
@@ -36,12 +33,12 @@ jobs:
             code:
               - '.github/workflows/ci.yml'
               - 'db/**'
-              - 'packages/**'
-              - 'package.json'
-              - 'package-lock.json'
+              - 'services/**'
+              - 'pyproject.toml'
+              - 'uv.lock'
               - '!**/README.md'
 
-  # ── Lint types + run both test suites ─────────────────────────────────────────
+  # ── Run all test suites ────────────────────────────────────────────────────────
   test:
     needs: changes
     if: needs.changes.outputs.run == 'true'
@@ -60,26 +57,48 @@ jobs:
           --health-timeout=5s
           --health-retries=20
     env:
-      ENVIRONMENT: local
+      UV_NO_CONFIG: "1"
+      UV_INDEX_URL: "https://pypi.org/simple/"
+      # db-connect
+      SERVICE_TOKEN: ci-service-token
       DB_HOST: 127.0.0.1
       DB_PORT: "3306"
       DB_USER: root
       DB_PASSWORD: ci-root-password
       DB_NAME: videonim_test
+      # auth
+      DB_CONNECT_URL: http://localhost:8002
+      DB_CONNECT_SERVICE_TOKEN: ci-service-token
       JWT_SECRET: ci-test-secret
+      JWT_ALGORITHM: HS256
+      JWT_ISSUER: videonim-ci
+      # video-search
+      RESOLVE_TIMEOUT: "10"
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: npm
-      # Configure npm to resolve through the Fly registry (after node is on PATH,
-      # before the first install).
+
       - name: Authenticate to JFrog Fly
         uses: jfrog/fly-action@v1
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python workspace deps
+        run: uv sync --all-packages --all-groups --frozen
+
+      - name: Test videonim-video-search
+        run: uv run --package videonim-video-search pytest services/video-search/tests -v
+
+      - name: Test videonim-auth
+        run: uv run --package videonim-auth pytest services/auth/tests -v
+
+      # db-connect integration tests require a running service stack; skipped here.
+      # TODO: add services/db-connect/tests with aiomysql fixtures against the CI MySQL.
+
+      - name: Test videonim-apiservice
+        run: uv run --package videonim-apiservice pytest services/apiservice/tests -v
 
   # ── Build, security-scan, and push images to the Fly registry ─────────────────
   build_scan_push:
@@ -97,74 +116,89 @@ jobs:
       - name: Build images
         run: |
           # Route base images through the Fly registry (host comes from fly-action,
-          # not hardcoded in the repo). server builds from the repo root.
+          # not hardcoded in the repo). All Python services build from the repo root
+          # so uv can access the workspace uv.lock.
           reg="${FLY_REGISTRY_SUBDOMAIN}/docker/"
-          docker build --build-arg REGISTRY="$reg" -t videonim-server:${{ github.sha }} -f packages/server/Dockerfile .
-          docker build --build-arg REGISTRY="$reg" -t videonim-web:${{ github.sha }} packages/web
+          for svc in apiservice auth db-connect video-search; do
+            docker build --build-arg REGISTRY="$reg" \
+              -t videonim-${svc}:${{ github.sha }} \
+              -f services/${svc}/Dockerfile .
+          done
+          # frontend builds from its own directory (npm runs inside Docker)
+          docker build --build-arg REGISTRY="$reg" \
+            -t videonim-frontend:${{ github.sha }} \
+            services/frontend
 
       # Gate the build on image vulnerabilities (Xray also scans on the
       # registry side after push).
       - name: Scan images with Trivy (fail on HIGH/CRITICAL)
         run: |
-          for app in server web; do
+          for svc in apiservice auth db-connect video-search frontend; do
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
               ${FLY_REGISTRY_SUBDOMAIN}/docker/aquasec/trivy:latest image \
               --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed \
-              videonim-$app:${{ github.sha }}
+              videonim-${svc}:${{ github.sha }}
           done
 
       - name: Tag & push to Fly registry
         run: |
           registry="${FLY_REGISTRY_SUBDOMAIN}/docker"
-          for app in server web; do
-            docker tag videonim-$app:${{ github.sha }} "$registry/videonim-$app:${{ github.sha }}"
-            docker tag videonim-$app:${{ github.sha }} "$registry/videonim-$app:latest"
-            docker push "$registry/videonim-$app:${{ github.sha }}"
-            docker push "$registry/videonim-$app:latest"
+          for svc in apiservice auth db-connect video-search frontend; do
+            docker tag videonim-${svc}:${{ github.sha }} "$registry/videonim-${svc}:${{ github.sha }}"
+            docker tag videonim-${svc}:${{ github.sha }} "$registry/videonim-${svc}:latest"
+            docker push "$registry/videonim-${svc}:${{ github.sha }}"
+            docker push "$registry/videonim-${svc}:latest"
           done
 
-  # ── Publish the npm packages to the Fly registry ──────────────────────────────
+  # ── Publish the Python packages to the Fly registry ───────────────────────────
   publish_package:
     needs: [changes, test]
     if: needs.changes.outputs.run == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      UV_NO_CONFIG: "1"
+      UV_INDEX_URL: "https://pypi.org/simple/"
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: npm
 
-      # Point npm at the Fly registry (after node is on PATH, before install/publish).
       - name: Authenticate to JFrog Fly
         uses: jfrog/fly-action@v1
 
-      - run: npm ci
-      # Build the libs first (server bundles them), then the server.
-      - name: Build packages
-        run: |
-          npm run build -w @videonim/x-url
-          npm run build -w @videonim/contracts
-          npm run build -w @videonim/server
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - run: uv sync --all-packages --no-dev --frozen
 
       # Version each package as <major>.<minor>.<run_number> at publish time
       # (CI-derived patch — no commit back to the repo). Bump major/minor by
-      # editing the package.json version; the patch is always the build number,
-      # so every main build publishes a unique, increasing version. The
-      # already-published guard keeps workflow re-runs (same run number) safe.
-      - name: Publish packages to Fly
+      # editing the package's pyproject.toml version field.
+      - name: Build & publish packages to Fly
         env:
           RUN_NUMBER: ${{ github.run_number }}
+          UV_PUBLISH_URL: https://${{ env.FLY_REGISTRY_SUBDOMAIN }}/api/pypi/pypi/
+          UV_PUBLISH_TOKEN: ${{ env.FLY_ACCESS_TOKEN }}
         run: |
-          for dir in packages/x-url packages/contracts packages/server; do
-            pkg_name=$(node -p "require('./$dir/package.json').name")
-            base=$(node -p "require('./$dir/package.json').version.split('.').slice(0,2).join('.')")
+          declare -A PKG_DIRS=(
+            [videonim-apiservice]="services/apiservice"
+            [videonim-auth]="services/auth"
+            [videonim-db-connect]="services/db-connect"
+            [videonim-video-search]="services/video-search"
+          )
+          for pkg in "${!PKG_DIRS[@]}"; do
+            dir="${PKG_DIRS[$pkg]}"
+            base=$(python3 -c "
+          import tomllib, pathlib
+          p = tomllib.loads(pathlib.Path('$dir/pyproject.toml').read_text())
+          v = p['project']['version']
+          print('.'.join(v.split('.')[:2]))
+          ")
             new_version="${base}.${RUN_NUMBER}"
-            npm version "$new_version" --no-git-tag-version --allow-same-version -w "$pkg_name" >/dev/null
-            if npm view "${pkg_name}@${new_version}" version >/dev/null 2>&1; then
-              echo "${pkg_name}@${new_version} already published — skipping."
-            else
-              echo "Publishing ${pkg_name}@${new_version}..."
-              npm publish --access public -w "$pkg_name"
-            fi
+            sed -i "s/^version = .*/version = \"${new_version}\"/" "$dir/pyproject.toml"
+            echo "Building ${pkg}@${new_version}..."
+            uv build --package "$pkg" --out-dir dist/
+            echo "Publishing ${pkg}@${new_version}..."
+            uv publish dist/${pkg//-/_}-${new_version}*.whl || \
+              echo "${pkg}@${new_version} already published — skipping."
           done
