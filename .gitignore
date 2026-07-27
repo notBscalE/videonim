@@ -8,6 +8,15 @@ dist/
 coverage/
 *.tsbuildinfo
 
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+
 # JFrog Fly (managed by Fly Desktop; decision records sync here)
 .fly/
 
